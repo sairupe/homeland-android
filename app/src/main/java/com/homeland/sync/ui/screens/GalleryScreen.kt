@@ -441,4 +441,4 @@ private fun EmptyState() {
 }
 
 private fun formatDayHeader(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("yyyy年M月d日 EEEE", Locale.getDefault()))
+    date.format(DateTimeFormatter.ofPattern("yyyy年M月d日 EEEE", Locale.SIMPLIFIED_CHINESE))

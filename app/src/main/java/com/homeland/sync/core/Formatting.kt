@@ -21,6 +21,17 @@ fun totalChunksFor(sizeBytes: Long, chunkSizeBytes: Long): Int {
     return ceil(sizeBytes.toDouble() / chunkSizeBytes.toDouble()).toInt()
 }
 
+fun completedChunksFor(
+    uploadedBytes: Long,
+    chunkSizeBytes: Long,
+    totalChunks: Int,
+): Int {
+    require(chunkSizeBytes > 0) { "Chunk size must be positive" }
+    if (uploadedBytes <= 0 || totalChunks <= 0) return 0
+    val completed = ((uploadedBytes - 1) / chunkSizeBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong())
+    return completed.toInt().coerceAtMost(totalChunks)
+}
+
 fun formatDuration(durationMillis: Long): String {
     if (durationMillis <= 0) return ""
     val totalSeconds = durationMillis / 1_000L

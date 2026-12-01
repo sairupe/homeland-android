@@ -16,6 +16,15 @@ class FormattingTest {
         assertEquals(0, totalChunksFor(sizeBytes = 0, chunkSizeBytes = 8))
     }
 
+    @Test
+    fun `partial final chunk counts as uploaded`() {
+        assertEquals(1, completedChunksFor(uploadedBytes = 1, chunkSizeBytes = 8, totalChunks = 3))
+        assertEquals(1, completedChunksFor(uploadedBytes = 8, chunkSizeBytes = 8, totalChunks = 3))
+        assertEquals(2, completedChunksFor(uploadedBytes = 9, chunkSizeBytes = 8, totalChunks = 3))
+        assertEquals(3, completedChunksFor(uploadedBytes = 17, chunkSizeBytes = 8, totalChunks = 3))
+        assertEquals(3, completedChunksFor(uploadedBytes = 24, chunkSizeBytes = 8, totalChunks = 3))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `chunk size must be positive`() {
         totalChunksFor(sizeBytes = 10, chunkSizeBytes = 0)

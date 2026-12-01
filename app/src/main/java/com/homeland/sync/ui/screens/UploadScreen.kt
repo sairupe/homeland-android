@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.homeland.sync.AppContainer
+import com.homeland.sync.core.completedChunksFor
 import com.homeland.sync.core.formatBytes
 import com.homeland.sync.data.local.UploadStatus
 import com.homeland.sync.data.local.UploadTaskEntity
@@ -267,9 +268,11 @@ private fun UploadTaskCard(task: UploadTaskEntity, onRetry: () -> Unit) {
         task.sizeBytes <= 0L -> 0f
         else -> (task.uploadedBytes.toFloat() / task.sizeBytes.toFloat()).coerceIn(0f, 1f)
     }
-    val uploadedChunks = (task.uploadedBytes / task.chunkSizeBytes)
-        .toInt()
-        .coerceIn(0, task.totalChunks)
+    val uploadedChunks = completedChunksFor(
+        uploadedBytes = task.uploadedBytes,
+        chunkSizeBytes = task.chunkSizeBytes,
+        totalChunks = task.totalChunks,
+    )
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
