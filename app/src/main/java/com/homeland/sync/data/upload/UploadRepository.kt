@@ -6,8 +6,10 @@ import com.homeland.sync.data.local.UploadStatus
 import com.homeland.sync.data.local.UploadTaskDao
 import com.homeland.sync.data.local.UploadTaskEntity
 import com.homeland.sync.data.media.LocalMedia
+import com.homeland.sync.data.settings.SettingsRepository
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 sealed interface EnqueueResult {
     data class Queued(val taskId: String, val totalChunks: Int) : EnqueueResult
@@ -19,10 +21,16 @@ class UploadRepository(
     private val dao: UploadTaskDao,
     private val hasher: FileHasher,
     private val scheduler: UploadScheduler,
+    private val settingsRepository: SettingsRepository,
 ) {
     val tasks: Flow<List<UploadTaskEntity>> = dao.observeAll()
 
     suspend fun enqueue(media: LocalMedia): EnqueueResult {
+        val uploader = settingsRepository.settings.first().uploader.trim()
+        if (uploader.isBlank()) {
+            return EnqueueResult.Failed("请先在设置页填写上传人")
+        }
+
         val sha256 = runCatching { hasher.sha256(media.uri) }
             .getOrElse { error ->
                 return EnqueueResult.Failed(error.message ?: "SHA-256 计算失败")
@@ -44,6 +52,7 @@ class UploadRepository(
             mimeType = media.mimeType,
             sizeBytes = media.sizeBytes,
             sha256 = sha256,
+            uploader = uploader,
             status = UploadStatus.PENDING,
             uploadedBytes = 0,
             chunkSizeBytes = CHUNK_SIZE_BYTES,

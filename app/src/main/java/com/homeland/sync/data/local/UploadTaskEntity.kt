@@ -19,6 +19,7 @@ data class UploadTaskEntity(
     val mimeType: String,
     val sizeBytes: Long,
     val sha256: String,
+    val uploader: String,
     val status: UploadStatus,
     val uploadedBytes: Long,
     val chunkSizeBytes: Long,

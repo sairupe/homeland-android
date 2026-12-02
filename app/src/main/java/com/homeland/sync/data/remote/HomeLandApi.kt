@@ -25,6 +25,7 @@ data class InitUploadRequest(
     val mimeType: String,
     val sha256: String,
     val totalChunks: Int,
+    val uploader: String,
 )
 
 @Serializable

@@ -62,6 +62,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var endpoint by remember(settings.remoteEndpoint) { mutableStateOf(settings.remoteEndpoint) }
+    var uploader by remember(settings.uploader) { mutableStateOf(settings.uploader) }
 
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
@@ -141,13 +142,13 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "远端地址",
+                        text = "远端地址与上传人",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "用于查询服务端是否已有相同 SHA-256 的上传记录。",
+                        text = "地址用于 SHA-256 查询；上传人会写入上传任务和初始化参数。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -165,13 +166,27 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = uploader,
+                        onValueChange = { uploader = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("上传人") },
+                        placeholder = { Text("例如：爸爸") },
+                        supportingText = {
+                            Text("上传任务会携带该参数；留空时无法创建上传任务")
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
                             val safeEndpoint = endpoint.trim().ifBlank {
                                 AppSettings.DEFAULT_REMOTE_ENDPOINT
                             }
+                            val safeUploader = uploader.trim()
                             endpoint = safeEndpoint
-                            viewModel.saveEndpoint(safeEndpoint)
+                            uploader = safeUploader
+                            viewModel.saveServerConfig(safeEndpoint, safeUploader)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -181,7 +196,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.size(7.dp))
-                        Text("保存服务端地址")
+                        Text("保存服务端配置")
                     }
                 }
             }

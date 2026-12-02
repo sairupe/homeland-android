@@ -14,16 +14,19 @@ private val Context.settingsDataStore by preferencesDataStore(name = "homeland_s
 
 data class AppSettings(
     val remoteEndpoint: String = DEFAULT_REMOTE_ENDPOINT,
+    val uploader: String = DEFAULT_UPLOADER,
     val fakeMode: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_REMOTE_ENDPOINT = "http://192.168.1.100:8080/"
+        const val DEFAULT_UPLOADER = ""
     }
 }
 
 class SettingsRepository(context: Context) {
     private val dataStore = context.applicationContext.settingsDataStore
     private val endpointKey = stringPreferencesKey("remote_endpoint")
+    private val uploaderKey = stringPreferencesKey("uploader")
 
     val settings: Flow<AppSettings> = dataStore.data
         .catch { error ->
@@ -32,13 +35,15 @@ class SettingsRepository(context: Context) {
         .map { preferences ->
             AppSettings(
                 remoteEndpoint = preferences[endpointKey] ?: AppSettings.DEFAULT_REMOTE_ENDPOINT,
+                uploader = preferences[uploaderKey] ?: AppSettings.DEFAULT_UPLOADER,
                 fakeMode = true,
             )
         }
 
-    suspend fun updateEndpoint(endpoint: String) {
+    suspend fun updateServerConfig(endpoint: String, uploader: String) {
         dataStore.edit { preferences ->
             preferences[endpointKey] = endpoint.trim()
+            preferences[uploaderKey] = uploader.trim()
         }
     }
 }

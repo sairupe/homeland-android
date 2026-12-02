@@ -355,6 +355,12 @@ private fun UploadTaskCard(task: UploadTaskEntity, onRetry: () -> Unit) {
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = "上传人：${task.uploader.ifBlank { "未设置" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (task.status == UploadStatus.SUCCEEDED) {
                 Spacer(modifier = Modifier.height(8.dp))

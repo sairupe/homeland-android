@@ -23,10 +23,14 @@ class SettingsViewModel(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    fun saveEndpoint(endpoint: String) {
+    fun saveServerConfig(endpoint: String, uploader: String) {
         viewModelScope.launch {
-            repository.updateEndpoint(endpoint)
-            _message.value = "地址已保存；相册会用该地址检查 SHA-256"
+            repository.updateServerConfig(endpoint, uploader)
+            _message.value = if (uploader.isBlank()) {
+                "服务端配置已保存；上传前请填写上传人"
+            } else {
+                "服务端地址和上传人已保存"
+            }
         }
     }
 
