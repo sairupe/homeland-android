@@ -98,6 +98,7 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 container.uploadRepository,
                 container.remoteUploadChecker,
                 container.fullHashScanScheduler,
+                container.mediaHashRepository,
             )
         },
     )
@@ -140,11 +141,17 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                     }
                 },
                 actions = {
-                    IconButton(
+                    TextButton(
                         onClick = viewModel::startFullHashScan,
                         enabled = permissionGranted && !state.isLoading && !state.hashScan.isActive,
                     ) {
-                        Icon(Icons.Outlined.Fingerprint, contentDescription = "全量计算 SHA-256")
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text("全量扫描")
                     }
                     IconButton(
                         onClick = viewModel::refresh,
@@ -183,7 +190,10 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                         remoteStates = state.remoteStates,
                         remoteCheckGeneration = state.remoteCheckGeneration,
                         hasBottomAction = state.selectedUris.isNotEmpty(),
-                        onOpen = { previewMedia = it },
+                        onOpen = {
+                            previewMedia = it
+                            viewModel.loadPreviewHash(it)
+                        },
                         onToggleSelection = viewModel::toggleSelection,
                         onMediaVisible = viewModel::checkRemoteState,
                         modifier = Modifier.weight(1f),
@@ -225,7 +235,18 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
     }
 
     previewMedia?.let { media ->
-        MediaPreviewDialog(media = media, onDismiss = { previewMedia = null })
+        val mediaKey = media.uri.toString()
+        val previewHash = state.previewHash?.takeIf { it.mediaKey == mediaKey }
+        MediaPreviewDialog(
+            media = media,
+            sha256 = previewHash?.sha256,
+            isSha256Loading = previewHash?.isLoading ?: true,
+            sha256Error = previewHash?.errorMessage,
+            onDismiss = {
+                previewMedia = null
+                viewModel.clearPreviewHash()
+            },
+        )
     }
 }
 

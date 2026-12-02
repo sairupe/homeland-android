@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.homeland.sync.data.hash.FullHashScanPhase
 import com.homeland.sync.data.hash.FullHashScanProgress
 import com.homeland.sync.data.hash.FullHashScanScheduler
+import com.homeland.sync.data.hash.MediaHashRepository
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.media.MediaStoreRepository
 import com.homeland.sync.data.upload.EnqueueResult
@@ -12,6 +13,7 @@ import com.homeland.sync.data.upload.RemoteUploadChecker
 import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.data.upload.UploadRepository
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +30,15 @@ data class GalleryUiState(
     val remoteCheckGeneration: Int = 0,
     val isUploading: Boolean = false,
     val hashScan: FullHashScanProgress = FullHashScanProgress(),
+    val previewHash: PreviewHashState? = null,
     val message: String? = null,
+)
+
+data class PreviewHashState(
+    val mediaKey: String,
+    val sha256: String? = null,
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
 )
 
 class GalleryViewModel(
@@ -36,12 +46,14 @@ class GalleryViewModel(
     private val uploadRepository: UploadRepository,
     private val remoteUploadChecker: RemoteUploadChecker,
     private val fullHashScanScheduler: FullHashScanScheduler,
+    private val mediaHashRepository: MediaHashRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(GalleryUiState())
     val uiState: StateFlow<GalleryUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
     private var startedScanWorkId: UUID? = null
+    private var previewHashJob: Job? = null
 
     init {
         observeHashScan()
@@ -103,6 +115,56 @@ class GalleryViewModel(
             if (!selected.add(key)) selected.remove(key)
             current.copy(selectedUris = selected)
         }
+    }
+
+    fun loadPreviewHash(media: LocalMedia) {
+        val mediaKey = media.uri.toString()
+        if (_uiState.value.previewHash?.mediaKey == mediaKey) return
+        previewHashJob?.cancel()
+        _uiState.update { it.copy(previewHash = PreviewHashState(mediaKey = mediaKey)) }
+
+        previewHashJob = viewModelScope.launch {
+            val sha256 = try {
+                mediaHashRepository.sha256For(media)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { current ->
+                    if (current.previewHash?.mediaKey != mediaKey) {
+                        current
+                    } else {
+                        current.copy(
+                            previewHash = PreviewHashState(
+                                mediaKey = mediaKey,
+                                isLoading = false,
+                                errorMessage = error.message ?: "SHA-256 计算失败",
+                            ),
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            _uiState.update { current ->
+                if (current.previewHash?.mediaKey != mediaKey) {
+                    current
+                } else {
+                    current.copy(
+                        previewHash = PreviewHashState(
+                            mediaKey = mediaKey,
+                            sha256 = sha256,
+                            isLoading = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPreviewHash() {
+        previewHashJob?.cancel()
+        previewHashJob = null
+        _uiState.update { it.copy(previewHash = null) }
     }
 
     fun uploadSelected() {
