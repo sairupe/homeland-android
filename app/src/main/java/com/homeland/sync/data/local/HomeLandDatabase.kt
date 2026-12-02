@@ -16,19 +16,62 @@ class UploadStatusConverter {
 }
 
 @Database(
-    entities = [UploadTaskEntity::class],
-    version = 2,
+    entities = [
+        UploadTaskEntity::class,
+        MediaHashEntity::class,
+        Sha256StatusEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
-@TypeConverters(UploadStatusConverter::class)
+@TypeConverters(UploadStatusConverter::class, MediaHashStateConverter::class)
 abstract class HomeLandDatabase : RoomDatabase() {
     abstract fun uploadTaskDao(): UploadTaskDao
+    abstract fun mediaHashDao(): MediaHashDao
+    abstract fun sha256StatusDao(): Sha256StatusDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(database: SupportSQLiteDatabase) {
         database.execSQL(
             "ALTER TABLE upload_tasks ADD COLUMN uploader TEXT NOT NULL DEFAULT ''",
+        )
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS `media_hash_cache` (" +
+                "`mediaKey` TEXT NOT NULL, " +
+                "`volumeName` TEXT NOT NULL, " +
+                "`mediaStoreId` INTEGER NOT NULL, " +
+                "`mediaType` TEXT NOT NULL, " +
+                "`displayName` TEXT NOT NULL, " +
+                "`sizeBytes` INTEGER NOT NULL, " +
+                "`dateModifiedMillis` INTEGER NOT NULL, " +
+                "`sha256` TEXT, " +
+                "`hashState` TEXT NOT NULL, " +
+                "`hashedAt` INTEGER, " +
+                "`errorMessage` TEXT, " +
+                "PRIMARY KEY(`mediaKey`))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_media_hash_cache_sha256` " +
+                "ON `media_hash_cache` (`sha256`)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_media_hash_cache_hashState` " +
+                "ON `media_hash_cache` (`hashState`)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sha256_status` (" +
+                "`endpoint` TEXT NOT NULL, " +
+                "`sha256` TEXT NOT NULL, " +
+                "`remoteExists` INTEGER NOT NULL, " +
+                "`mediaId` TEXT, " +
+                "`checkedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`endpoint`, `sha256`))",
         )
     }
 }

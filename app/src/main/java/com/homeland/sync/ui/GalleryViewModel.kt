@@ -2,16 +2,21 @@ package com.homeland.sync.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.homeland.sync.data.hash.FullHashScanPhase
+import com.homeland.sync.data.hash.FullHashScanProgress
+import com.homeland.sync.data.hash.FullHashScanScheduler
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.media.MediaStoreRepository
 import com.homeland.sync.data.upload.EnqueueResult
 import com.homeland.sync.data.upload.RemoteUploadChecker
 import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.data.upload.UploadRepository
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -22,6 +27,7 @@ data class GalleryUiState(
     val remoteStates: Map<String, RemoteUploadState> = emptyMap(),
     val remoteCheckGeneration: Int = 0,
     val isUploading: Boolean = false,
+    val hashScan: FullHashScanProgress = FullHashScanProgress(),
     val message: String? = null,
 )
 
@@ -29,11 +35,17 @@ class GalleryViewModel(
     private val mediaRepository: MediaStoreRepository,
     private val uploadRepository: UploadRepository,
     private val remoteUploadChecker: RemoteUploadChecker,
+    private val fullHashScanScheduler: FullHashScanScheduler,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(GalleryUiState())
     val uiState: StateFlow<GalleryUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+    private var startedScanWorkId: UUID? = null
+
+    init {
+        observeHashScan()
+    }
 
     fun refresh() {
         if (loadJob?.isActive == true) return
@@ -149,7 +161,53 @@ class GalleryViewModel(
         }
     }
 
+    fun startFullHashScan() {
+        if (_uiState.value.hashScan.isActive) return
+        startedScanWorkId = fullHashScanScheduler.enqueue()
+        _uiState.update { it.copy(message = "已提交后台 SHA-256 计算") }
+    }
+
     fun consumeMessage() {
         _uiState.update { it.copy(message = null) }
+    }
+
+    private fun observeHashScan() {
+        viewModelScope.launch {
+            fullHashScanScheduler.observe().collect { progress ->
+                val previousPhase = _uiState.value.hashScan.phase
+                _uiState.update { it.copy(hashScan = progress) }
+                if (!progress.isTerminal()) return@collect
+                val isStartedWork = startedScanWorkId != null && progress.workId == startedScanWorkId
+                if (!isStartedWork && !previousPhase.isActive()) return@collect
+
+                startedScanWorkId = null
+                _uiState.update { it.copy(message = progress.completionMessage()) }
+            }
+        }
+    }
+
+    private fun FullHashScanProgress.isTerminal(): Boolean =
+        phase == FullHashScanPhase.SUCCEEDED ||
+            phase == FullHashScanPhase.FAILED ||
+            phase == FullHashScanPhase.CANCELLED
+
+    private fun FullHashScanPhase.isActive(): Boolean =
+        this == FullHashScanPhase.QUEUED || this == FullHashScanPhase.RUNNING
+
+    private fun FullHashScanProgress.completionMessage(): String = when (phase) {
+        FullHashScanPhase.SUCCEEDED -> {
+            if (total == 0) {
+                "没有可计算 SHA-256 的媒体"
+            } else {
+                val reused = (processed - hashed - failed).coerceAtLeast(0)
+                buildString {
+                    append("SHA-256 计算完成：新计算 $hashed 项，复用缓存 $reused 项")
+                    if (failed > 0) append("，失败 $failed 项")
+                }
+            }
+        }
+        FullHashScanPhase.FAILED -> errorMessage ?: "SHA-256 计算失败"
+        FullHashScanPhase.CANCELLED -> "SHA-256 计算已取消"
+        else -> ""
     }
 }

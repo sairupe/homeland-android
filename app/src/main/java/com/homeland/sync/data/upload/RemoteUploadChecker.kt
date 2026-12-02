@@ -1,7 +1,8 @@
 package com.homeland.sync.data.upload
 
 import android.util.Log
-import com.homeland.sync.core.FileHasher
+import com.homeland.sync.data.hash.MediaHashPolicy
+import com.homeland.sync.data.hash.MediaHashRepository
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.remote.HomeLandApi
 import com.homeland.sync.data.remote.HomeLandApiFactory
@@ -25,12 +26,10 @@ sealed interface RemoteUploadState {
 }
 
 class RemoteUploadChecker(
-    private val hasher: FileHasher,
+    private val mediaHashRepository: MediaHashRepository,
     private val settingsRepository: SettingsRepository,
 ) {
     private val semaphore = Semaphore(MAX_CONCURRENT_CHECKS)
-    private val hashCacheLock = Mutex()
-    private val hashCache = mutableMapOf<String, String>()
     private val apiCacheLock = Mutex()
     private var cachedEndpoint: String? = null
     private var cachedApi: HomeLandApi? = null
@@ -38,15 +37,35 @@ class RemoteUploadChecker(
     suspend fun check(media: LocalMedia): RemoteUploadState = withContext(Dispatchers.IO) {
         semaphore.withPermit {
             val sha256 = try {
-                sha256For(media)
+                mediaHashRepository.sha256For(media)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 return@withPermit RemoteUploadState.Failed(error.message ?: "SHA-256 计算失败")
             }
 
+            val endpoint = try {
+                currentEndpoint()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return@withPermit RemoteUploadState.Failed(error.message ?: "服务端地址无效")
+            }
+
+            val cached = mediaHashRepository.findRemoteStatus(endpoint, sha256)
+            if (
+                cached != null &&
+                MediaHashPolicy.isRemoteStatusFresh(cached.checkedAt, System.currentTimeMillis())
+            ) {
+                return@withPermit if (cached.remoteExists) {
+                    RemoteUploadState.Uploaded(cached.mediaId)
+                } else {
+                    RemoteUploadState.NotUploaded
+                }
+            }
+
             val api = try {
-                apiForCurrentEndpoint()
+                apiForEndpoint(endpoint)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -55,6 +74,12 @@ class RemoteUploadChecker(
 
             try {
                 val response = api.checkSha256(sha256)
+                mediaHashRepository.saveRemoteStatus(
+                    endpoint = endpoint,
+                    sha256 = sha256,
+                    exists = response.exists,
+                    mediaId = response.mediaId,
+                )
                 if (response.exists) {
                     RemoteUploadState.Uploaded(response.mediaId)
                 } else {
@@ -62,6 +87,12 @@ class RemoteUploadChecker(
                 }
             } catch (error: HttpException) {
                 if (error.code() == 404) {
+                    mediaHashRepository.saveRemoteStatus(
+                        endpoint = endpoint,
+                        sha256 = sha256,
+                        exists = false,
+                        mediaId = null,
+                    )
                     RemoteUploadState.NotUploaded
                 } else {
                     Log.w(TAG, "SHA-256 查询失败：HTTP ${error.code()}", error)
@@ -76,18 +107,12 @@ class RemoteUploadChecker(
         }
     }
 
-    private suspend fun sha256For(media: LocalMedia): String {
-        val cacheKey = "${media.uri}|${media.sizeBytes}|${media.dateModifiedMillis}"
-        hashCacheLock.withLock { hashCache[cacheKey] }?.let { return it }
-        val sha256 = hasher.sha256(media.uri)
-        hashCacheLock.withLock { hashCache[cacheKey] = sha256 }
-        return sha256
-    }
-
-    private suspend fun apiForCurrentEndpoint(): HomeLandApi {
-        val endpoint = settingsRepository.settings.first().remoteEndpoint
+    private suspend fun currentEndpoint(): String =
+        settingsRepository.settings.first().remoteEndpoint
             .trim()
             .let { if (it.endsWith('/')) it else "$it/" }
+
+    private suspend fun apiForEndpoint(endpoint: String): HomeLandApi {
         return apiCacheLock.withLock {
             if (endpoint == cachedEndpoint) {
                 cachedApi?.let { return@withLock it }

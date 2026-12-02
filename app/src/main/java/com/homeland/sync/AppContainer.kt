@@ -5,6 +5,9 @@ import androidx.room.Room
 import com.homeland.sync.core.FileHasher
 import com.homeland.sync.data.local.HomeLandDatabase
 import com.homeland.sync.data.local.MIGRATION_1_2
+import com.homeland.sync.data.local.MIGRATION_2_3
+import com.homeland.sync.data.hash.FullHashScanScheduler
+import com.homeland.sync.data.hash.MediaHashRepository
 import com.homeland.sync.data.media.MediaStoreRepository
 import com.homeland.sync.data.settings.SettingsRepository
 import com.homeland.sync.data.upload.RemoteUploadChecker
@@ -19,20 +22,26 @@ class AppContainer(context: Context) {
         HomeLandDatabase::class.java,
         "homeland.db",
     )
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()
 
     val mediaRepository = MediaStoreRepository(appContext.contentResolver)
     val settingsRepository = SettingsRepository(appContext)
     private val fileHasher = FileHasher(appContext.contentResolver)
+    val mediaHashRepository = MediaHashRepository(
+        mediaHashDao = database.mediaHashDao(),
+        sha256StatusDao = database.sha256StatusDao(),
+        hasher = fileHasher,
+    )
+    val fullHashScanScheduler = FullHashScanScheduler(appContext)
     val uploadRepository = UploadRepository(
         dao = database.uploadTaskDao(),
-        hasher = fileHasher,
+        mediaHashRepository = mediaHashRepository,
         scheduler = UploadScheduler(appContext),
         settingsRepository = settingsRepository,
     )
     val remoteUploadChecker = RemoteUploadChecker(
-        hasher = fileHasher,
+        mediaHashRepository = mediaHashRepository,
         settingsRepository = settingsRepository,
     )
 }

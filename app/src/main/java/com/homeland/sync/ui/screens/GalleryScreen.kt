@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -41,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -73,6 +75,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.homeland.sync.AppContainer
 import com.homeland.sync.core.formatDuration
+import com.homeland.sync.data.hash.FullHashScanPhase
+import com.homeland.sync.data.hash.FullHashScanProgress
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.ui.GalleryViewModel
@@ -93,6 +97,7 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 container.mediaRepository,
                 container.uploadRepository,
                 container.remoteUploadChecker,
+                container.fullHashScanScheduler,
             )
         },
     )
@@ -136,6 +141,12 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 },
                 actions = {
                     IconButton(
+                        onClick = viewModel::startFullHashScan,
+                        enabled = permissionGranted && !state.isLoading && !state.hashScan.isActive,
+                    ) {
+                        Icon(Icons.Outlined.Fingerprint, contentDescription = "全量计算 SHA-256")
+                    }
+                    IconButton(
                         onClick = viewModel::refresh,
                         enabled = permissionGranted && !state.isLoading,
                     ) {
@@ -162,16 +173,22 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 )
                 state.isLoading && state.media.isEmpty() -> LoadingState()
                 state.media.isEmpty() -> EmptyState()
-                else -> MediaGrid(
-                    media = state.media,
-                    selectedUris = state.selectedUris,
-                    remoteStates = state.remoteStates,
-                    remoteCheckGeneration = state.remoteCheckGeneration,
-                    hasBottomAction = state.selectedUris.isNotEmpty(),
-                    onOpen = { previewMedia = it },
-                    onToggleSelection = viewModel::toggleSelection,
-                    onMediaVisible = viewModel::checkRemoteState,
-                )
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    if (state.hashScan.isActive) {
+                        HashScanBanner(progress = state.hashScan)
+                    }
+                    MediaGrid(
+                        media = state.media,
+                        selectedUris = state.selectedUris,
+                        remoteStates = state.remoteStates,
+                        remoteCheckGeneration = state.remoteCheckGeneration,
+                        hasBottomAction = state.selectedUris.isNotEmpty(),
+                        onOpen = { previewMedia = it },
+                        onToggleSelection = viewModel::toggleSelection,
+                        onMediaVisible = viewModel::checkRemoteState,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             if (state.selectedUris.isNotEmpty()) {
@@ -222,6 +239,7 @@ private fun MediaGrid(
     onOpen: (LocalMedia) -> Unit,
     onToggleSelection: (LocalMedia) -> Unit,
     onMediaVisible: (LocalMedia) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val grouped = remember(media) {
         media.groupBy { item ->
@@ -233,7 +251,7 @@ private fun MediaGrid(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 108.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 12.dp,
             top = 4.dp,
@@ -264,6 +282,77 @@ private fun MediaGrid(
                     remoteState = remoteStates[key],
                     onOpen = { onOpen(item) },
                     onToggleSelection = { onToggleSelection(item) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HashScanBanner(progress: FullHashScanProgress) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = if (progress.phase == FullHashScanPhase.QUEUED) {
+                        "等待后台计算 SHA-256"
+                    } else {
+                        "正在计算 SHA-256"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (progress.total > 0) {
+                    Text(
+                        text = "${progress.processed}/${progress.total}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (progress.total > 0) {
+                LinearProgressIndicator(
+                    progress = { progress.processed.toFloat() / progress.total },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            progress.currentName?.let { name ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (progress.failed > 0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "失败 ${progress.failed} 项，下次扫描会重试",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }

@@ -1,7 +1,7 @@
 package com.homeland.sync.data.upload
 
-import com.homeland.sync.core.FileHasher
 import com.homeland.sync.core.totalChunksFor
+import com.homeland.sync.data.hash.MediaHashRepository
 import com.homeland.sync.data.local.UploadStatus
 import com.homeland.sync.data.local.UploadTaskDao
 import com.homeland.sync.data.local.UploadTaskEntity
@@ -19,7 +19,7 @@ sealed interface EnqueueResult {
 
 class UploadRepository(
     private val dao: UploadTaskDao,
-    private val hasher: FileHasher,
+    private val mediaHashRepository: MediaHashRepository,
     private val scheduler: UploadScheduler,
     private val settingsRepository: SettingsRepository,
 ) {
@@ -31,7 +31,7 @@ class UploadRepository(
             return EnqueueResult.Failed("请先在设置页填写上传人")
         }
 
-        val sha256 = runCatching { hasher.sha256(media.uri) }
+        val sha256 = runCatching { mediaHashRepository.sha256For(media) }
             .getOrElse { error ->
                 return EnqueueResult.Failed(error.message ?: "SHA-256 计算失败")
             }

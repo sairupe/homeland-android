@@ -10,18 +10,24 @@ import kotlinx.coroutines.withContext
 class MediaStoreRepository(
     private val contentResolver: ContentResolver,
 ) {
-    suspend fun loadMedia(limit: Int = 2_000): List<LocalMedia> = withContext(Dispatchers.IO) {
-        val images = runCatching { queryImages(limit) }
-            .onFailure { Log.w(TAG, "读取照片失败", it) }
-            .getOrDefault(emptyList())
-        val videos = runCatching { queryVideos(limit) }
-            .onFailure { Log.w(TAG, "读取视频失败", it) }
-            .getOrDefault(emptyList())
+    suspend fun loadMedia(limit: Int = 2_000): List<LocalMedia> = scanAll(limit).media
 
-        (images + videos)
+    suspend fun scanAll(limit: Int = Int.MAX_VALUE): MediaScanResult =
+        withContext(Dispatchers.IO) {
+            val images = runCatching { queryImages(limit) }
+                .onFailure { Log.w(TAG, "读取照片失败", it) }
+            val videos = runCatching { queryVideos(limit) }
+                .onFailure { Log.w(TAG, "读取视频失败", it) }
+
+            val media = (images.getOrDefault(emptyList()) + videos.getOrDefault(emptyList()))
             .sortedByDescending(LocalMedia::dateTakenMillis)
             .take(limit)
-    }
+            MediaScanResult(
+                media = media,
+                imagesSucceeded = images.isSuccess,
+                videosSucceeded = videos.isSuccess,
+            )
+        }
 
     private fun queryImages(limit: Int): List<LocalMedia> {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -131,3 +137,9 @@ class MediaStoreRepository(
         const val TAG = "MediaStoreRepository"
     }
 }
+
+data class MediaScanResult(
+    val media: List<LocalMedia>,
+    val imagesSucceeded: Boolean,
+    val videosSucceeded: Boolean,
+)

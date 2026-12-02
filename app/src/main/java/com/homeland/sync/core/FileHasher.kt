@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.net.Uri
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class FileHasher(private val contentResolver: ContentResolver) {
@@ -12,8 +14,9 @@ class FileHasher(private val contentResolver: ContentResolver) {
         val stream = contentResolver.openInputStream(uri)
             ?: error("无法打开媒体文件：$uri")
         stream.use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val buffer = ByteArray(BUFFER_SIZE_BYTES)
             while (true) {
+                currentCoroutineContext().ensureActive()
                 val read = input.read(buffer)
                 if (read < 0) break
                 digest.update(buffer, 0, read)
@@ -22,5 +25,9 @@ class FileHasher(private val contentResolver: ContentResolver) {
         digest.digest().joinToString(separator = "") { byte ->
             "%02x".format(byte.toInt() and 0xff)
         }
+    }
+
+    private companion object {
+        const val BUFFER_SIZE_BYTES = 1024 * 1024
     }
 }
