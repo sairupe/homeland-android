@@ -10,6 +10,7 @@ import com.homeland.sync.data.local.Sha256StatusDao
 import com.homeland.sync.data.local.Sha256StatusEntity
 import com.homeland.sync.data.media.LocalMedia
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -54,6 +55,8 @@ class MediaHashRepository(
         )
         return if (reusable) cached.sha256 else null
     }
+
+    fun observeHashCache(): Flow<List<MediaHashEntity>> = mediaHashDao.observeAll()
 
     suspend fun sha256For(media: LocalMedia): String {
         cachedSha256(media)?.let { return it }

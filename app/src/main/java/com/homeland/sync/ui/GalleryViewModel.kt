@@ -6,6 +6,8 @@ import com.homeland.sync.data.hash.FullHashScanPhase
 import com.homeland.sync.data.hash.FullHashScanProgress
 import com.homeland.sync.data.hash.FullHashScanScheduler
 import com.homeland.sync.data.hash.MediaHashRepository
+import com.homeland.sync.data.local.MediaHashEntity
+import com.homeland.sync.data.local.MediaHashState
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.media.MediaStoreRepository
 import com.homeland.sync.data.upload.EnqueueResult
@@ -14,11 +16,13 @@ import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.data.upload.UploadRepository
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -30,6 +34,7 @@ data class GalleryUiState(
     val remoteCheckGeneration: Int = 0,
     val isUploading: Boolean = false,
     val hashScan: FullHashScanProgress = FullHashScanProgress(),
+    val hashBadges: Map<String, MediaHashBadgeStatus> = emptyMap(),
     val previewHash: PreviewHashState? = null,
     val message: String? = null,
 )
@@ -40,6 +45,13 @@ data class PreviewHashState(
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
 )
+
+enum class MediaHashBadgeStatus {
+    NOT_CALCULATED,
+    HASHING,
+    DONE,
+    FAILED,
+}
 
 class GalleryViewModel(
     private val mediaRepository: MediaStoreRepository,
@@ -54,9 +66,11 @@ class GalleryViewModel(
     private var loadJob: Job? = null
     private var startedScanWorkId: UUID? = null
     private var previewHashJob: Job? = null
+    private var latestHashRows: Map<String, MediaHashEntity> = emptyMap()
 
     init {
         observeHashScan()
+        observeHashBadges()
     }
 
     fun refresh() {
@@ -71,6 +85,7 @@ class GalleryViewModel(
                     media = media,
                     selectedUris = current.selectedUris.intersect(availableUris),
                     remoteStates = emptyMap(),
+                    hashBadges = hashBadgesFor(media),
                     remoteCheckGeneration = current.remoteCheckGeneration + 1,
                 )
             }
@@ -248,6 +263,35 @@ class GalleryViewModel(
         }
     }
 
+    @OptIn(FlowPreview::class)
+    private fun observeHashBadges() {
+        viewModelScope.launch {
+            mediaHashRepository.observeHashCache()
+                .debounce(HASH_BADGE_DEBOUNCE_MILLIS)
+                .collect { rows ->
+                    latestHashRows = rows.associateBy(MediaHashEntity::mediaKey)
+                    _uiState.update { current ->
+                        current.copy(hashBadges = hashBadgesFor(current.media))
+                    }
+                }
+        }
+    }
+
+    private fun hashBadgesFor(media: List<LocalMedia>): Map<String, MediaHashBadgeStatus> =
+        media.associate { item ->
+            val key = item.uri.toString()
+            val row = latestHashRows[key]
+            key to when {
+                row == null -> MediaHashBadgeStatus.NOT_CALCULATED
+                row.hashState == MediaHashState.HASHING -> MediaHashBadgeStatus.HASHING
+                row.hashState == MediaHashState.FAILED -> MediaHashBadgeStatus.FAILED
+                row.hashState == MediaHashState.DONE &&
+                    row.sizeBytes == item.sizeBytes &&
+                    row.dateModifiedMillis == item.dateModifiedMillis -> MediaHashBadgeStatus.DONE
+                else -> MediaHashBadgeStatus.NOT_CALCULATED
+            }
+        }
+
     private fun FullHashScanProgress.isTerminal(): Boolean =
         phase == FullHashScanPhase.SUCCEEDED ||
             phase == FullHashScanPhase.FAILED ||
@@ -271,5 +315,9 @@ class GalleryViewModel(
         FullHashScanPhase.FAILED -> errorMessage ?: "SHA-256 计算失败"
         FullHashScanPhase.CANCELLED -> "SHA-256 计算已取消"
         else -> ""
+    }
+
+    private companion object {
+        const val HASH_BADGE_DEBOUNCE_MILLIS = 300L
     }
 }

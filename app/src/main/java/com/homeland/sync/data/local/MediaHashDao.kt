@@ -3,6 +3,7 @@ package com.homeland.sync.data.local
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MediaHashDao {
@@ -11,6 +12,9 @@ interface MediaHashDao {
 
     @Query("SELECT * FROM media_hash_cache")
     suspend fun getAll(): List<MediaHashEntity>
+
+    @Query("SELECT * FROM media_hash_cache")
+    fun observeAll(): Flow<List<MediaHashEntity>>
 
     @Upsert
     suspend fun upsert(entity: MediaHashEntity)

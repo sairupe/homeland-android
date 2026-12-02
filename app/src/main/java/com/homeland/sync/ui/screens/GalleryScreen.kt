@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -80,6 +81,7 @@ import com.homeland.sync.data.hash.FullHashScanProgress
 import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.ui.GalleryViewModel
+import com.homeland.sync.ui.MediaHashBadgeStatus
 import com.homeland.sync.ui.appViewModelFactory
 import java.time.Instant
 import java.time.LocalDate
@@ -188,6 +190,7 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                         media = state.media,
                         selectedUris = state.selectedUris,
                         remoteStates = state.remoteStates,
+                        hashBadges = state.hashBadges,
                         remoteCheckGeneration = state.remoteCheckGeneration,
                         hasBottomAction = state.selectedUris.isNotEmpty(),
                         onOpen = {
@@ -255,6 +258,7 @@ private fun MediaGrid(
     media: List<LocalMedia>,
     selectedUris: Set<String>,
     remoteStates: Map<String, RemoteUploadState>,
+    hashBadges: Map<String, MediaHashBadgeStatus>,
     remoteCheckGeneration: Int,
     hasBottomAction: Boolean,
     onOpen: (LocalMedia) -> Unit,
@@ -301,6 +305,7 @@ private fun MediaGrid(
                     media = item,
                     selected = key in selectedUris,
                     remoteState = remoteStates[key],
+                    hashStatus = hashBadges[key] ?: MediaHashBadgeStatus.NOT_CALCULATED,
                     onOpen = { onOpen(item) },
                     onToggleSelection = { onToggleSelection(item) },
                 )
@@ -407,6 +412,7 @@ private fun MediaTile(
     media: LocalMedia,
     selected: Boolean,
     remoteState: RemoteUploadState?,
+    hashStatus: MediaHashBadgeStatus,
     onOpen: () -> Unit,
     onToggleSelection: () -> Unit,
 ) {
@@ -435,6 +441,8 @@ private fun MediaTile(
         remoteState?.let { state ->
             RemoteUploadBadge(state = state)
         }
+
+        HashStatusBadge(status = hashStatus)
 
         Box(
             modifier = Modifier
@@ -485,6 +493,63 @@ private fun MediaTile(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.HashStatusBadge(status: MediaHashBadgeStatus) {
+    val description = when (status) {
+        MediaHashBadgeStatus.NOT_CALCULATED -> "SHA-256 未计算"
+        MediaHashBadgeStatus.HASHING -> "正在计算 SHA-256"
+        MediaHashBadgeStatus.DONE -> "SHA-256 已完成"
+        MediaHashBadgeStatus.FAILED -> "SHA-256 计算失败"
+    }
+    val containerColor = when (status) {
+        MediaHashBadgeStatus.DONE -> MaterialTheme.colorScheme.primary
+        MediaHashBadgeStatus.FAILED -> MaterialTheme.colorScheme.errorContainer
+        else -> Color.Black.copy(alpha = 0.5f)
+    }
+    val contentColor = when (status) {
+        MediaHashBadgeStatus.DONE -> MaterialTheme.colorScheme.onPrimary
+        MediaHashBadgeStatus.FAILED -> MaterialTheme.colorScheme.onErrorContainer
+        MediaHashBadgeStatus.NOT_CALCULATED -> Color.White.copy(alpha = 0.65f)
+        MediaHashBadgeStatus.HASHING -> Color.White
+    }
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(7.dp)
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (status) {
+            MediaHashBadgeStatus.HASHING -> CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                strokeWidth = 2.dp,
+                color = contentColor,
+            )
+            MediaHashBadgeStatus.DONE -> Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = description,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            MediaHashBadgeStatus.FAILED -> Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = description,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            MediaHashBadgeStatus.NOT_CALCULATED -> Icon(
+                imageVector = Icons.Outlined.Fingerprint,
+                contentDescription = description,
+                tint = contentColor,
+                modifier = Modifier.size(15.dp),
+            )
         }
     }
 }
