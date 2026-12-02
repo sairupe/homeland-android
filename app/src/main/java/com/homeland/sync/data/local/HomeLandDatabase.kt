@@ -19,16 +19,14 @@ class UploadStatusConverter {
     entities = [
         UploadTaskEntity::class,
         MediaHashEntity::class,
-        Sha256StatusEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(UploadStatusConverter::class, MediaHashStateConverter::class)
 abstract class HomeLandDatabase : RoomDatabase() {
     abstract fun uploadTaskDao(): UploadTaskDao
     abstract fun mediaHashDao(): MediaHashDao
-    abstract fun sha256StatusDao(): Sha256StatusDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -73,5 +71,11 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`checkedAt` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`endpoint`, `sha256`))",
         )
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("DROP TABLE IF EXISTS `sha256_status`")
     }
 }

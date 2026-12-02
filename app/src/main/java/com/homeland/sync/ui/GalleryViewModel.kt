@@ -18,6 +18,9 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +37,7 @@ data class GalleryUiState(
     val remoteCheckGeneration: Int = 0,
     val isUploading: Boolean = false,
     val hashScan: FullHashScanProgress = FullHashScanProgress(),
+    val remoteSync: RemoteSyncProgress = RemoteSyncProgress(),
     val hashBadges: Map<String, MediaHashBadgeStatus> = emptyMap(),
     val previewHash: PreviewHashState? = null,
     val message: String? = null,
@@ -53,6 +57,16 @@ enum class MediaHashBadgeStatus {
     FAILED,
 }
 
+data class RemoteSyncProgress(
+    val isRunning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0,
+    val uploaded: Int = 0,
+    val notUploaded: Int = 0,
+    val failed: Int = 0,
+    val currentName: String? = null,
+)
+
 class GalleryViewModel(
     private val mediaRepository: MediaStoreRepository,
     private val uploadRepository: UploadRepository,
@@ -66,6 +80,7 @@ class GalleryViewModel(
     private var loadJob: Job? = null
     private var startedScanWorkId: UUID? = null
     private var previewHashJob: Job? = null
+    private var remoteSyncJob: Job? = null
     private var latestHashRows: Map<String, MediaHashEntity> = emptyMap()
 
     init {
@@ -74,6 +89,7 @@ class GalleryViewModel(
     }
 
     fun refresh() {
+        if (_uiState.value.remoteSync.isRunning) return
         if (loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
@@ -84,7 +100,9 @@ class GalleryViewModel(
                     isLoading = false,
                     media = media,
                     selectedUris = current.selectedUris.intersect(availableUris),
-                    remoteStates = emptyMap(),
+                    remoteStates = current.remoteStates
+                        .filterValues { it is RemoteUploadState.Failed }
+                        .filterKeys { it in availableUris },
                     hashBadges = hashBadgesFor(media),
                     remoteCheckGeneration = current.remoteCheckGeneration + 1,
                 )
@@ -119,6 +137,132 @@ class GalleryViewModel(
                     current.copy(remoteStates = current.remoteStates + (key to result))
                 }
             }
+        }
+    }
+
+    fun syncRemoteStatuses() {
+        val snapshot = _uiState.value
+        if (
+            snapshot.remoteSync.isRunning ||
+            snapshot.hashScan.isActive ||
+            snapshot.isUploading ||
+            snapshot.isLoading ||
+            snapshot.media.isEmpty()
+        ) {
+            return
+        }
+
+        remoteSyncJob?.cancel()
+        remoteSyncJob = viewModelScope.launch {
+            val media = snapshot.media
+            val total = media.size
+            var processed = 0
+            var uploaded = 0
+            var notUploaded = 0
+            var failed = 0
+            var index = 0
+            var abortMessage: String? = null
+
+            _uiState.update { current ->
+                current.copy(
+                    remoteStates = media.associate { item ->
+                        item.uri.toString() to RemoteUploadState.Checking
+                    },
+                    remoteSync = RemoteSyncProgress(isRunning = true, total = total),
+                )
+            }
+
+            while (index < total) {
+                val end = minOf(index + REMOTE_SYNC_CONCURRENCY, total)
+                val batch = media.subList(index, end)
+                val results = coroutineScope {
+                    batch.map { item ->
+                        async {
+                            item to remoteUploadChecker.check(item, forceRefresh = true)
+                        }
+                    }.awaitAll()
+                }
+                val states = results.associate { (item, state) ->
+                    item.uri.toString() to state
+                }
+                results.forEach { (_, state) ->
+                    when (state) {
+                        is RemoteUploadState.Uploaded -> uploaded++
+                        RemoteUploadState.NotUploaded -> notUploaded++
+                        is RemoteUploadState.Failed -> failed++
+                        RemoteUploadState.Checking -> Unit
+                    }
+                }
+
+                processed = end
+                val unavailable = results.firstNotNullOfOrNull { (_, state) ->
+                    (state as? RemoteUploadState.Failed)?.takeIf { it.remoteUnavailable }
+                }
+                _uiState.update { current ->
+                    current.copy(
+                        remoteStates = current.remoteStates + states,
+                        remoteSync = RemoteSyncProgress(
+                            isRunning = true,
+                            processed = processed,
+                            total = total,
+                            uploaded = uploaded,
+                            notUploaded = notUploaded,
+                            failed = failed,
+                            currentName = batch.last().displayName,
+                        ),
+                    )
+                }
+                index = end
+                if (unavailable != null) {
+                    abortMessage = unavailable.message
+                    break
+                }
+            }
+
+            val abortReason = abortMessage
+            if (abortReason != null) {
+                val remaining = media.drop(index).associate { item ->
+                    item.uri.toString() to RemoteUploadState.Failed(
+                        message = abortReason,
+                        remoteUnavailable = true,
+                    )
+                }
+                failed += remaining.size
+                processed = total
+                _uiState.update { current ->
+                    current.copy(
+                        remoteStates = current.remoteStates + remaining,
+                        remoteSync = RemoteSyncProgress(
+                            isRunning = false,
+                            processed = total,
+                            total = total,
+                            uploaded = uploaded,
+                            notUploaded = notUploaded,
+                            failed = failed,
+                        ),
+                    )
+                }
+            } else {
+                _uiState.update { current ->
+                    current.copy(
+                        remoteSync = current.remoteSync.copy(
+                            isRunning = false,
+                            processed = total,
+                            currentName = null,
+                        ),
+                    )
+                }
+            }
+
+            val message = if (abortReason != null) {
+                "云端不可达，已停止核对：已请求 $index/$total，离线 $failed 项"
+            } else {
+                buildString {
+                    append("云端核对完成：已有 $uploaded 项，未上传 $notUploaded 项")
+                    if (failed > 0) append("，失败 $failed 项")
+                }
+            }
+            _uiState.update { it.copy(message = message) }
         }
     }
 
@@ -184,7 +328,13 @@ class GalleryViewModel(
 
     fun uploadSelected() {
         val snapshot = _uiState.value
-        if (snapshot.isUploading || snapshot.selectedUris.isEmpty()) return
+        if (
+            snapshot.isUploading ||
+            snapshot.remoteSync.isRunning ||
+            snapshot.selectedUris.isEmpty()
+        ) {
+            return
+        }
         val selectedMedia = snapshot.media.filter { it.uri.toString() in snapshot.selectedUris }
         if (selectedMedia.isEmpty()) return
 
@@ -239,7 +389,7 @@ class GalleryViewModel(
     }
 
     fun startFullHashScan() {
-        if (_uiState.value.hashScan.isActive) return
+        if (_uiState.value.hashScan.isActive || _uiState.value.remoteSync.isRunning) return
         startedScanWorkId = fullHashScanScheduler.enqueue()
         _uiState.update { it.copy(message = "已提交后台 SHA-256 计算") }
     }
@@ -319,5 +469,6 @@ class GalleryViewModel(
 
     private companion object {
         const val HASH_BADGE_DEBOUNCE_MILLIS = 300L
+        const val REMOTE_SYNC_CONCURRENCY = 8
     }
 }

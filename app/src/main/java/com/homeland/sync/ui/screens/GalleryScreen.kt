@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -82,6 +83,7 @@ import com.homeland.sync.data.media.LocalMedia
 import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.ui.GalleryViewModel
 import com.homeland.sync.ui.MediaHashBadgeStatus
+import com.homeland.sync.ui.RemoteSyncProgress
 import com.homeland.sync.ui.appViewModelFactory
 import java.time.Instant
 import java.time.LocalDate
@@ -143,21 +145,9 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = viewModel::startFullHashScan,
-                        enabled = permissionGranted && !state.isLoading && !state.hashScan.isActive,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Fingerprint,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text("全量扫描")
-                    }
                     IconButton(
                         onClick = viewModel::refresh,
-                        enabled = permissionGranted && !state.isLoading,
+                        enabled = permissionGranted && !state.isLoading && !state.remoteSync.isRunning,
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新相册")
                     }
@@ -183,6 +173,16 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 state.isLoading && state.media.isEmpty() -> LoadingState()
                 state.media.isEmpty() -> EmptyState()
                 else -> Column(modifier = Modifier.fillMaxSize()) {
+                    GalleryActionsBar(
+                        enabled = permissionGranted && !state.isLoading,
+                        remoteSyncRunning = state.remoteSync.isRunning,
+                        hashScanRunning = state.hashScan.isActive,
+                        onRemoteSync = viewModel::syncRemoteStatuses,
+                        onHashScan = viewModel::startFullHashScan,
+                    )
+                    if (state.remoteSync.isRunning) {
+                        RemoteSyncBanner(progress = state.remoteSync)
+                    }
                     if (state.hashScan.isActive) {
                         HashScanBanner(progress = state.hashScan)
                     }
@@ -250,6 +250,126 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 viewModel.clearPreviewHash()
             },
         )
+    }
+}
+
+@Composable
+private fun GalleryActionsBar(
+    enabled: Boolean,
+    remoteSyncRunning: Boolean,
+    hashScanRunning: Boolean,
+    onRemoteSync: () -> Unit,
+    onHashScan: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(
+            onClick = onRemoteSync,
+            enabled = enabled && !remoteSyncRunning && !hashScanRunning,
+        ) {
+            if (remoteSyncRunning) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 1.5.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.CloudSync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(modifier = Modifier.size(4.dp))
+            Text(if (remoteSyncRunning) "云端核对中" else "云端核对")
+        }
+        TextButton(
+            onClick = onHashScan,
+            enabled = enabled && !hashScanRunning && !remoteSyncRunning,
+        ) {
+            if (hashScanRunning) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 1.5.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(modifier = Modifier.size(4.dp))
+            Text(if (hashScanRunning) "扫描中" else "全量扫描")
+        }
+    }
+}
+
+@Composable
+private fun RemoteSyncBanner(progress: RemoteSyncProgress) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CloudSync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = "正在云端核对 SHA-256",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (progress.total > 0) {
+                    Text(
+                        text = "${progress.processed}/${progress.total}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (progress.total > 0) {
+                LinearProgressIndicator(
+                    progress = { progress.processed.toFloat() / progress.total },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "已有 ${progress.uploaded} · 未上传 ${progress.notUploaded} · 离线 ${progress.failed}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            progress.currentName?.let { name ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -566,7 +686,7 @@ private fun BoxScope.RemoteUploadBadge(state: RemoteUploadState) {
         RemoteUploadState.Checking -> "正在检查服务端"
         is RemoteUploadState.Uploaded -> "服务端已有"
         RemoteUploadState.NotUploaded -> "服务端没有"
-        is RemoteUploadState.Failed -> "服务端查询失败"
+        is RemoteUploadState.Failed -> if (state.remoteUnavailable) "服务端离线" else "服务端查询失败"
     }
     val containerColor = when (state) {
         is RemoteUploadState.Uploaded -> MaterialTheme.colorScheme.primary

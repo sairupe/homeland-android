@@ -6,8 +6,6 @@ import com.homeland.sync.core.FileHasher
 import com.homeland.sync.data.local.MediaHashDao
 import com.homeland.sync.data.local.MediaHashEntity
 import com.homeland.sync.data.local.MediaHashState
-import com.homeland.sync.data.local.Sha256StatusDao
-import com.homeland.sync.data.local.Sha256StatusEntity
 import com.homeland.sync.data.media.LocalMedia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -15,8 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 object MediaHashPolicy {
-    const val REMOTE_STATUS_TTL_MILLIS = 24L * 60L * 60L * 1_000L
-
     fun isLocalHashReusable(
         state: MediaHashState,
         sha256: String?,
@@ -28,17 +24,10 @@ object MediaHashPolicy {
         sha256 != null &&
         cachedSizeBytes == sizeBytes &&
         cachedDateModifiedMillis == dateModifiedMillis
-
-    fun isRemoteStatusFresh(
-        checkedAt: Long,
-        now: Long,
-        ttlMillis: Long = REMOTE_STATUS_TTL_MILLIS,
-    ): Boolean = now >= checkedAt && now - checkedAt < ttlMillis
 }
 
 class MediaHashRepository(
     private val mediaHashDao: MediaHashDao,
-    private val sha256StatusDao: Sha256StatusDao,
     private val hasher: FileHasher,
 ) {
     private val hashLocks = Array(HASH_LOCK_STRIPES) { Mutex() }
@@ -78,27 +67,6 @@ class MediaHashRepository(
             mediaHashDao.markHashed(mediaKey, sha256, System.currentTimeMillis())
             sha256
         }
-    }
-
-    suspend fun findRemoteStatus(endpoint: String, sha256: String): Sha256StatusEntity? =
-        sha256StatusDao.getByEndpointAndSha256(endpoint, sha256)
-
-    suspend fun saveRemoteStatus(
-        endpoint: String,
-        sha256: String,
-        exists: Boolean,
-        mediaId: String?,
-        checkedAt: Long = System.currentTimeMillis(),
-    ) {
-        sha256StatusDao.upsert(
-            Sha256StatusEntity(
-                endpoint = endpoint,
-                sha256 = sha256,
-                remoteExists = exists,
-                mediaId = mediaId,
-                checkedAt = checkedAt,
-            ),
-        )
     }
 
     private fun LocalMedia.toEntity(state: MediaHashState): MediaHashEntity = MediaHashEntity(

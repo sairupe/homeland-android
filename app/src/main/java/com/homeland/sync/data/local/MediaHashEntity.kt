@@ -39,15 +39,3 @@ data class MediaHashEntity(
     val hashedAt: Long? = null,
     val errorMessage: String? = null,
 )
-
-@Entity(
-    tableName = "sha256_status",
-    primaryKeys = ["endpoint", "sha256"],
-)
-data class Sha256StatusEntity(
-    val endpoint: String,
-    val sha256: String,
-    val remoteExists: Boolean,
-    val mediaId: String? = null,
-    val checkedAt: Long,
-)

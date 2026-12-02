@@ -63,24 +63,4 @@ class MediaHashPolicyTest {
             ),
         )
     }
-
-    @Test
-    fun `remote status expires after twenty four hours`() {
-        val now = 10_000_000L
-        assertTrue(
-            MediaHashPolicy.isRemoteStatusFresh(
-                checkedAt = now - MediaHashPolicy.REMOTE_STATUS_TTL_MILLIS + 1,
-                now = now,
-            ),
-        )
-        assertFalse(
-            MediaHashPolicy.isRemoteStatusFresh(
-                checkedAt = now - MediaHashPolicy.REMOTE_STATUS_TTL_MILLIS,
-                now = now,
-            ),
-        )
-        assertFalse(
-            MediaHashPolicy.isRemoteStatusFresh(checkedAt = now + 1, now = now),
-        )
-    }
 }

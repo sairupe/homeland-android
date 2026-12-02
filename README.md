@@ -33,7 +33,7 @@ GET /api/v1/uploads/check?sha256={sha256}
 { "exists": true, "mediaId": "server-media-id" }
 ```
 
-`exists=false` 或 HTTP 404 表示服务端没有记录。查询最多并发 3 个，SHA-256 按媒体 URI、大小和修改时间缓存在内存中。
+`exists=false` 或 HTTP 404 表示服务端没有记录。查询最多并发 8 个。媒体 SHA-256 按 URI、大小和修改时间持久化在 Room 中；服务端存在状态只在当前 App 进程内缓存，进程退出后自动失效，不设置 24 小时 TTL。
 
 ## 上传初始化参数
 
