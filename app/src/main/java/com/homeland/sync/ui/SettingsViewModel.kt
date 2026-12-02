@@ -26,7 +26,7 @@ class SettingsViewModel(
     fun saveEndpoint(endpoint: String) {
         viewModelScope.launch {
             repository.updateEndpoint(endpoint)
-            _message.value = "占位地址已保存；模拟模式不会发起真实请求"
+            _message.value = "地址已保存；相册会用该地址检查 SHA-256"
         }
     }
 

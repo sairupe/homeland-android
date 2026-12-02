@@ -9,6 +9,7 @@ data class LocalMedia(
     val mimeType: String,
     val sizeBytes: Long,
     val dateTakenMillis: Long,
+    val dateModifiedMillis: Long,
     val isVideo: Boolean,
     val durationMillis: Long,
 )

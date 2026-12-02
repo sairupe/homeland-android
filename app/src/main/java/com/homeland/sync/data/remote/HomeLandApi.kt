@@ -15,6 +15,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -52,7 +53,16 @@ data class RemoteUploadStatusResponse(
     val uploadedChunks: List<Int> = emptyList(),
 )
 
+@Serializable
+data class Sha256CheckResponse(
+    val exists: Boolean = false,
+    val mediaId: String? = null,
+)
+
 interface HomeLandApi {
+    @GET("api/v1/uploads/check")
+    suspend fun checkSha256(@Query("sha256") sha256: String): Sha256CheckResponse
+
     @POST("api/v1/uploads")
     suspend fun initialize(@Body request: InitUploadRequest): InitUploadResponse
 

@@ -32,6 +32,7 @@ class MediaStoreRepository(
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_TAKEN,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
         )
 
         return contentResolver.query(
@@ -47,6 +48,7 @@ class MediaStoreRepository(
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             val takenColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
             val addedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
             val result = ArrayList<LocalMedia>(minOf(cursor.count, limit))
 
             while (cursor.moveToNext() && result.size < limit) {
@@ -55,6 +57,7 @@ class MediaStoreRepository(
                 if (size <= 0) continue
                 val taken = cursor.getLong(takenColumn)
                 val added = cursor.getLong(addedColumn) * 1_000L
+                val modified = cursor.getLong(modifiedColumn) * 1_000L
                 result += LocalMedia(
                     id = id,
                     uri = ContentUris.withAppendedId(collection, id),
@@ -62,6 +65,7 @@ class MediaStoreRepository(
                     mimeType = cursor.getString(mimeColumn) ?: "image/*",
                     sizeBytes = size,
                     dateTakenMillis = if (taken > 0) taken else added,
+                    dateModifiedMillis = if (modified > 0) modified else added,
                     isVideo = false,
                     durationMillis = 0,
                 )
@@ -79,6 +83,7 @@ class MediaStoreRepository(
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_TAKEN,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.Video.Media.DURATION,
         )
 
@@ -95,6 +100,7 @@ class MediaStoreRepository(
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             val takenColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
             val addedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val result = ArrayList<LocalMedia>(minOf(cursor.count, limit))
 
@@ -104,6 +110,7 @@ class MediaStoreRepository(
                 if (size <= 0) continue
                 val taken = cursor.getLong(takenColumn)
                 val added = cursor.getLong(addedColumn) * 1_000L
+                val modified = cursor.getLong(modifiedColumn) * 1_000L
                 result += LocalMedia(
                     id = id,
                     uri = ContentUris.withAppendedId(collection, id),
@@ -111,6 +118,7 @@ class MediaStoreRepository(
                     mimeType = cursor.getString(mimeColumn) ?: "video/*",
                     sizeBytes = size,
                     dateTakenMillis = if (taken > 0) taken else added,
+                    dateModifiedMillis = if (modified > 0) modified else added,
                     isVideo = true,
                     durationMillis = cursor.getLong(durationColumn),
                 )

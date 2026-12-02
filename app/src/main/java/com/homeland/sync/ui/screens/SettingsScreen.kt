@@ -118,12 +118,12 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "模拟模式",
+                            text = "上传模拟模式",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "上传流程只在本地模拟。地址可以随意填写，不会产生网络请求。",
+                            text = "上传仍只在本地模拟；浏览相册时会请求 SHA-256 查询接口。",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -147,7 +147,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "当前仅用于展示配置结构，后续阶段会接入 Spring Boot API。",
+                        text = "用于查询服务端是否已有相同 SHA-256 的上传记录。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -181,7 +181,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.size(7.dp))
-                        Text("保存占位地址")
+                        Text("保存服务端地址")
                     }
                 }
             }
@@ -231,7 +231,7 @@ fun SettingsScreen(container: AppContainer, modifier: Modifier = Modifier) {
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "后续阶段将通过 Retrofit 调用服务端初始化、分片状态查询、分片上传和幂等完成接口，并以服务端已完成分片列表作为断点续传依据。",
+                        text = "相册会调用 GET /api/v1/uploads/check?sha256=… 检查服务端记录；文件上传目前仍是模拟流程。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

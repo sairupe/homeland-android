@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -57,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +74,7 @@ import coil.compose.AsyncImage
 import com.homeland.sync.AppContainer
 import com.homeland.sync.core.formatDuration
 import com.homeland.sync.data.media.LocalMedia
+import com.homeland.sync.data.upload.RemoteUploadState
 import com.homeland.sync.ui.GalleryViewModel
 import com.homeland.sync.ui.appViewModelFactory
 import java.time.Instant
@@ -84,7 +89,11 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val viewModel: GalleryViewModel = viewModel(
         factory = appViewModelFactory {
-            GalleryViewModel(container.mediaRepository, container.uploadRepository)
+            GalleryViewModel(
+                container.mediaRepository,
+                container.uploadRepository,
+                container.remoteUploadChecker,
+            )
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -156,9 +165,12 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
                 else -> MediaGrid(
                     media = state.media,
                     selectedUris = state.selectedUris,
+                    remoteStates = state.remoteStates,
+                    remoteCheckGeneration = state.remoteCheckGeneration,
                     hasBottomAction = state.selectedUris.isNotEmpty(),
                     onOpen = { previewMedia = it },
                     onToggleSelection = viewModel::toggleSelection,
+                    onMediaVisible = viewModel::checkRemoteState,
                 )
             }
 
@@ -204,9 +216,12 @@ fun GalleryScreen(container: AppContainer, modifier: Modifier = Modifier) {
 private fun MediaGrid(
     media: List<LocalMedia>,
     selectedUris: Set<String>,
+    remoteStates: Map<String, RemoteUploadState>,
+    remoteCheckGeneration: Int,
     hasBottomAction: Boolean,
     onOpen: (LocalMedia) -> Unit,
     onToggleSelection: (LocalMedia) -> Unit,
+    onMediaVisible: (LocalMedia) -> Unit,
 ) {
     val grouped = remember(media) {
         media.groupBy { item ->
@@ -239,9 +254,14 @@ private fun MediaGrid(
                 items = dayMedia,
                 key = { it.uri.toString() },
             ) { item ->
+                val key = item.uri.toString()
+                LaunchedEffect(key, remoteCheckGeneration) {
+                    onMediaVisible(item)
+                }
                 MediaTile(
                     media = item,
-                    selected = item.uri.toString() in selectedUris,
+                    selected = key in selectedUris,
+                    remoteState = remoteStates[key],
                     onOpen = { onOpen(item) },
                     onToggleSelection = { onToggleSelection(item) },
                 )
@@ -276,6 +296,7 @@ private fun DayHeader(date: LocalDate, count: Int) {
 private fun MediaTile(
     media: LocalMedia,
     selected: Boolean,
+    remoteState: RemoteUploadState?,
     onOpen: () -> Unit,
     onToggleSelection: () -> Unit,
 ) {
@@ -300,6 +321,10 @@ private fun MediaTile(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+
+        remoteState?.let { state ->
+            RemoteUploadBadge(state = state)
+        }
 
         Box(
             modifier = Modifier
@@ -350,6 +375,57 @@ private fun MediaTile(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.RemoteUploadBadge(state: RemoteUploadState) {
+    val icon: ImageVector? = when (state) {
+        RemoteUploadState.Checking -> null
+        is RemoteUploadState.Uploaded -> Icons.Outlined.CloudDone
+        RemoteUploadState.NotUploaded -> Icons.Outlined.CloudUpload
+        is RemoteUploadState.Failed -> Icons.Outlined.CloudOff
+    }
+    val description = when (state) {
+        RemoteUploadState.Checking -> "正在检查服务端"
+        is RemoteUploadState.Uploaded -> "服务端已有"
+        RemoteUploadState.NotUploaded -> "服务端没有"
+        is RemoteUploadState.Failed -> "服务端查询失败"
+    }
+    val containerColor = when (state) {
+        is RemoteUploadState.Uploaded -> MaterialTheme.colorScheme.primary
+        is RemoteUploadState.Failed -> MaterialTheme.colorScheme.errorContainer
+        else -> Color.Black.copy(alpha = 0.58f)
+    }
+    val contentColor = when (state) {
+        is RemoteUploadState.Uploaded -> MaterialTheme.colorScheme.onPrimary
+        is RemoteUploadState.Failed -> MaterialTheme.colorScheme.onErrorContainer
+        else -> Color.White
+    }
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(7.dp)
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon == null) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = contentColor,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = contentColor,
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
